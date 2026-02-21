@@ -4,88 +4,61 @@ import { buildHandbookSectionPrompt, HANDBOOK_SECTIONS } from '../prompts/handbo
 import { findRelevantChunks } from './ragService.js';
 import { estimateTokens, calculateCost } from '../utils/tokenEstimator.js';
 import { retryWithBackoff } from '../utils/retryHelper.js';
+import { config } from '../config/env.js';
 import { logger } from '../middleware/logger.js';
 
 /**
- * Generate a single handbook section
+ * Generate a single handbook section (non-streaming, for BullMQ worker).
+ * Uses proper system prompt placement and section continuity context.
  */
 export const generateSection = async (
   sectionTitle,
   sectionNumber,
   totalSections,
-  previousSections,
+  previousSectionSummaries,
   documentIds
 ) => {
   const startTime = Date.now();
-  
+
   try {
-    // Find relevant chunks for this section
     const chunks = await findRelevantChunks(sectionTitle, documentIds, 10);
-    
-    // Build prompt
     const prompt = buildHandbookSectionPrompt(
-      sectionTitle,
-      sectionNumber,
-      totalSections,
-      previousSections,
-      chunks
+      sectionTitle, sectionNumber, totalSections, previousSectionSummaries, chunks
     );
-    
-    // Generate section
-    const result = await retryWithBackoff(async () => {
-      const response = await geminiModel.generateContentStream({
-        contents: [
-          { role: 'user', parts: [{ text: SYSTEM_PROMPT }] },
-          { role: 'user', parts: [{ text: prompt }] },
-        ],
-      });
-      return response;
+
+    const chat = geminiModel.startChat({
+      history: [
+        { role: 'user', parts: [{ text: SYSTEM_PROMPT }] },
+        { role: 'model', parts: [{ text: 'Understood. I am ready to generate the handbook sections in a structured, accurate, non-repetitive manner.' }] },
+      ],
     });
-    
-    // Collect streamed response
-    let sectionContent = '';
-    for await (const chunk of result.stream) {
-      const text = chunk.text();
-      if (text) {
-        sectionContent += text;
-      }
-    }
-    
+
+    const result = await retryWithBackoff(
+      () => chat.sendMessage(prompt),
+      config.gemini.maxRetries
+    );
+
+    const sectionContent = result.response.text();
     const inputTokens = estimateTokens(SYSTEM_PROMPT + prompt);
     const outputTokens = estimateTokens(sectionContent);
-    const cost = calculateCost('gemini-1.5-pro', inputTokens, outputTokens);
+    const cost = calculateCost(config.gemini.generationModel, inputTokens, outputTokens);
     const latencyMs = Date.now() - startTime;
-    
+
     logger.info('Section generated', {
       sectionTitle,
       sectionNumber,
-      inputTokens,
       outputTokens,
       cost,
       latencyMs,
     });
-    
-    return {
-      title: sectionTitle,
-      content: sectionContent,
-      inputTokens,
-      outputTokens,
-      cost,
-      latencyMs,
-      success: true,
-    };
+
+    return { title: sectionTitle, content: sectionContent, inputTokens, outputTokens, cost, latencyMs, success: true };
   } catch (error) {
-    logger.error('Section generation failed', {
-      sectionTitle,
-      error: error.message,
-    });
-    
+    logger.error('Section generation failed', { sectionTitle, error: error.message });
     return {
       title: sectionTitle,
-      content: `## ${sectionTitle}\n\nError generating this section: ${error.message}`,
-      inputTokens: 0,
-      outputTokens: 0,
-      cost: 0,
+      content: `## ${sectionTitle}\n\n> **Note:** Content for this section could not be generated due to an error: ${error.message}`,
+      inputTokens: 0, outputTokens: 0, cost: 0,
       latencyMs: Date.now() - startTime,
       success: false,
       errorReason: error.message,
@@ -94,48 +67,38 @@ export const generateSection = async (
 };
 
 /**
- * Stream section generation
+ * Async generator that streams a single section for real-time handbook generation.
  */
 export const streamSection = async function* (
-  sectionTitle,
-  sectionNumber,
-  totalSections,
-  previousSections,
-  documentIds
+  sectionTitle, sectionNumber, totalSections, previousSectionSummaries, documentIds, signal
 ) {
   try {
     const chunks = await findRelevantChunks(sectionTitle, documentIds, 10);
-    
     const prompt = buildHandbookSectionPrompt(
-      sectionTitle,
-      sectionNumber,
-      totalSections,
-      previousSections,
-      chunks
+      sectionTitle, sectionNumber, totalSections, previousSectionSummaries, chunks
     );
-    
-    const response = await geminiModel.generateContentStream({
-      contents: [
+
+    const chat = geminiModel.startChat({
+      history: [
         { role: 'user', parts: [{ text: SYSTEM_PROMPT }] },
-        { role: 'user', parts: [{ text: prompt }] },
+        { role: 'model', parts: [{ text: 'Understood. I am ready to generate the handbook sections in a structured, accurate, non-repetitive manner.' }] },
       ],
     });
-    
-    for await (const chunk of response.stream) {
-      const text = chunk.text();
-      if (text) {
-        yield { type: 'text', content: text };
+
+    const result = await chat.sendMessageStream(prompt);
+
+    for await (const chunk of result.stream) {
+      if (signal?.aborted) {
+        yield { type: 'cancelled', content: '' };
+        return;
       }
+      const text = chunk.text();
+      if (text) yield { type: 'text', content: text };
     }
   } catch (error) {
-    logger.error('Section streaming failed', { error: error.message });
+    logger.error('Section streaming failed', { sectionTitle, error: error.message });
     yield { type: 'error', content: error.message };
   }
 };
 
-/**
- * Get default handbook sections
- */
-export const getDefaultSections = () => {
-  return HANDBOOK_SECTIONS;
-};
+export const getDefaultSections = () => HANDBOOK_SECTIONS;

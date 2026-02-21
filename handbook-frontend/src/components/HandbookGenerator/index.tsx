@@ -37,7 +37,7 @@ export function HandbookGenerator() {
       setHandbook(newHandbook);
 
       // Stream progress
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3002';
 
       await readSSEStream(
         `${apiUrl}/api/handbooks/${newHandbook.id}/stream`,

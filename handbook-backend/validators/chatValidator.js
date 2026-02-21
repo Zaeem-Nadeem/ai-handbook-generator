@@ -2,8 +2,8 @@ import { z } from 'zod';
 
 export const chatMessageSchema = z.object({
   message: z.string().min(1).max(5000),
-  conversationId: z.string().uuid().optional(),
-  documentIds: z.array(z.string().uuid()).optional(),
+  conversationId: z.string().uuid().nullable().optional(), // Allow null, undefined, or valid UUID
+  documentIds: z.array(z.string().uuid()).nullable().optional(), // Allow null, undefined, or array
 });
 
 export const validateChatMessage = (req, res, next) => {

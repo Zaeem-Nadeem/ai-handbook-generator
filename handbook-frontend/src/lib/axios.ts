@@ -1,10 +1,10 @@
 import axios, { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { supabase } from './supabaseClient';
 
-const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3002';
 
 const apiClient: AxiosInstance = axios.create({
-  baseURL: `${apiUrl}/api`,
+  baseURL: `${apiUrl}/api`, 
   headers: {
     'Content-Type': 'application/json',
   },

@@ -1,9 +1,6 @@
-import type { NextConfig } from 'next';
-
-const nextConfig: NextConfig = {
-  reactStrictMode: true,
+const nextConfig = {
   experimental: {
-    serverActions: true,
+    serverActions: {},
   },
 };
 

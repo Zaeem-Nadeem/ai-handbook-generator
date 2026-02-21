@@ -18,7 +18,7 @@ CREATE TABLE chunks (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   document_id UUID REFERENCES documents(id) ON DELETE CASCADE,
   content TEXT NOT NULL,
-  chunk_index INTEGER NOT NULL,
+  chunk_index INTEGER NOT NULL, 
   token_count INTEGER,
   metadata JSONB DEFAULT '{}',
   embedding vector(768),

@@ -47,7 +47,7 @@ export function ChatWindow({ documentIds = [] }: ChatWindowProps) {
     let assistantContent = '';
 
     try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3002';
       const { data: { session } } = await supabase.auth.getSession();
       
       await readSSEStream(
@@ -74,12 +74,15 @@ export function ChatWindow({ documentIds = [] }: ChatWindowProps) {
             // Update or create assistant message
             setMessages((prev) => {
               const lastMessage = prev[prev.length - 1];
-              if (lastMessage?.role === 'assistant' && !lastMessage.id.startsWith('temp-')) {
+              // Check if last message is a temporary assistant message (streaming)
+              if (lastMessage?.role === 'assistant' && lastMessage.id.startsWith('temp-')) {
+                // Update existing streaming message
                 return [
                   ...prev.slice(0, -1),
                   { ...lastMessage, content: assistantContent },
                 ];
               }
+              // Create new assistant message if it doesn't exist
               return [
                 ...prev,
                 {

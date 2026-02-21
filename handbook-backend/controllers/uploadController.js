@@ -1,27 +1,27 @@
 import { supabase } from '../config/supabase.js';
 import { extractTextFromPDF } from '../services/pdfService.js';
 import { chunkText, estimateTokenCount } from '../utils/chunker.js';
-import { generateEmbedding } from '../services/embeddingService.js';
+import { generateEmbeddingsBatch } from '../services/embeddingService.js';
 import { recordAnalytics } from '../services/analyticsService.js';
+import { config } from '../config/env.js';
 import { logger } from '../middleware/logger.js';
 import { AppError } from '../middleware/errorHandler.js';
 
 /**
- * Upload and process PDF document
+ * Upload and process a PDF document.
+ * Flow: extract → chunk → batch-embed (p-limit) → store → complete
  */
 export const uploadDocument = async (req, res, next) => {
   const startTime = Date.now();
   const userId = req.user.id;
-  
+
   try {
-    if (!req.file) {
-      throw new AppError('No file uploaded', 400);
-    }
-    
-    // Extract text from PDF
+    if (!req.file) throw new AppError('No file uploaded', 400);
+
+    // Step 1: Extract & clean text
     const { text, pageCount, wordCount } = await extractTextFromPDF(req.file.buffer);
-    
-    // Create document record
+
+    // Step 2: Create document record (status = processing)
     const { data: document, error: docError } = await supabase
       .from('documents')
       .insert({
@@ -33,53 +33,49 @@ export const uploadDocument = async (req, res, next) => {
       })
       .select()
       .single();
-    
-    if (docError) {
-      throw new AppError(`Failed to create document: ${docError.message}`, 500);
-    }
-    
-    // Chunk text
-    const chunks = chunkText(text, 1000, 200);
-    
-    // Generate embeddings and store chunks
+
+    if (docError) throw new AppError(`Failed to create document: ${docError.message}`, 500);
+
+    // Step 3: Chunk text
+    const chunks = chunkText(text, config.rag.chunkSize, config.rag.chunkOverlap);
+    logger.info('PDF chunked', { documentId: document.id, chunksCount: chunks.length });
+
+    // Step 4: Batch embed with p-limit concurrency
+    const embeddingResults = await generateEmbeddingsBatch(chunks);
+
+    // Step 5: Store chunks with embeddings
     let totalEmbeddingCost = 0;
     let totalEmbeddingTokens = 0;
-    
+    let storedCount = 0;
+
     for (let i = 0; i < chunks.length; i++) {
-      const chunk = chunks[i];
-      const tokenCount = estimateTokenCount(chunk);
-      
-      try {
-        const { embedding, inputTokens, cost } = await generateEmbedding(chunk);
-        totalEmbeddingCost += cost;
-        totalEmbeddingTokens += inputTokens;
-        
-        // Store chunk with embedding (Supabase pgvector accepts array directly)
-        const { error: chunkError } = await supabase
-          .from('chunks')
-          .insert({
-            document_id: document.id,
-            content: chunk,
-            chunk_index: i,
-            token_count: tokenCount,
-            embedding: embedding, // Array format for pgvector
-          });
-        
-        if (chunkError) {
-          logger.error('Failed to store chunk', { error: chunkError.message, chunkIndex: i });
-        }
-      } catch (error) {
-        logger.error('Failed to generate embedding for chunk', { error: error.message, chunkIndex: i });
+      const result = embeddingResults[i];
+      if (!result) continue; // skip failed embedding items
+
+      totalEmbeddingCost += result.cost;
+      totalEmbeddingTokens += result.inputTokens;
+
+      const { error: chunkError } = await supabase.from('chunks').insert({
+        document_id: document.id,
+        content: chunks[i],
+        chunk_index: i,
+        token_count: estimateTokenCount(chunks[i]),
+        // Pass as plain JS array — Supabase pgvector accepts JSON arrays
+        embedding: result.embedding,
+      });
+
+      if (chunkError) {
+        logger.error('Failed to store chunk', { chunkIndex: i, error: chunkError.message });
+      } else {
+        storedCount++;
       }
     }
-    
-    // Update document status
-    await supabase
-      .from('documents')
-      .update({ status: 'completed' })
-      .eq('id', document.id);
-    
-    // Record analytics
+
+    // Step 6: Mark document ready
+    const finalStatus = storedCount > 0 ? 'completed' : 'failed';
+    await supabase.from('documents').update({ status: finalStatus }).eq('id', document.id);
+
+    // Step 7: Record analytics
     await recordAnalytics({
       userId,
       operationType: 'embedding',
@@ -87,23 +83,25 @@ export const uploadDocument = async (req, res, next) => {
       outputTokens: 0,
       cost: totalEmbeddingCost,
       latencyMs: Date.now() - startTime,
-      success: true,
+      success: finalStatus === 'completed',
     });
-    
+
     logger.info('Document processed', {
       documentId: document.id,
-      chunksCount: chunks.length,
+      chunksStored: storedCount,
+      totalChunks: chunks.length,
       totalCost: totalEmbeddingCost,
+      latencyMs: Date.now() - startTime,
     });
-    
-    res.json({
+
+    res.status(201).json({
       document: {
         id: document.id,
         name: document.name,
         size: document.size,
         pageCount: document.page_count,
-        status: 'completed',
-        chunksCount: chunks.length,
+        status: finalStatus,
+        chunksCount: storedCount,
         wordCount,
       },
     });
