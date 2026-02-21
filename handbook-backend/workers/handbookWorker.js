@@ -37,12 +37,15 @@ const worker = new Worker(
       const sectionNumber = i + 1;
       const totalSections = sections.length;
       
-      // Check if job was cancelled (check if job is still active)
+      // Check if job was cancelled
       const jobState = await job.getState();
       if (jobState === 'failed' || jobState === 'removed') {
         logger.info('Job cancelled or failed', { jobId: job.id, state: jobState });
         throw new Error('Job cancelled');
       }
+      
+      // Renew lock before long operation (section generation can take 20-30s)
+      await job.updateProgress({ section: sectionNumber, total: totalSections });
       
       // Generate section
       const result = await generateSection(
@@ -122,7 +125,9 @@ const worker = new Worker(
   },
   {
     connection: redis,
-    concurrency: 3, // Process 3 handbooks concurrently
+    concurrency: 1, // Process 1 handbook at a time to avoid rate limits
+    lockDuration: 600000, // 10 minutes lock duration (sections can take 20-30s each)
+    maxStalledCount: 3, // Allow 3 stalled attempts before failing
   }
 );
 

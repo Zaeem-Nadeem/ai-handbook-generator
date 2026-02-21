@@ -26,8 +26,10 @@ export function HandbookGenerator() {
 
     setGenerating(true);
     setProgress(0);
+    setHandbook(null);
 
     try {
+      // Step 1: Create handbook job
       const response = await apiClient.post('/handbooks', {
         documentIds: selectedDocs,
         title: title || undefined,
@@ -36,7 +38,7 @@ export function HandbookGenerator() {
       const newHandbook = response.data.handbook;
       setHandbook(newHandbook);
 
-      // Stream progress
+      // Step 2: Stream progress updates
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3002';
 
       await readSSEStream(
@@ -49,14 +51,26 @@ export function HandbookGenerator() {
           },
         },
         (data) => {
+          // Stream data coming - update progress and handbook state
           if (data.progress !== undefined) {
             setProgress(data.progress);
           }
-          if (data.handbook) {
-            setHandbook(data.handbook);
-            if (data.handbook.status === 'completed' || data.handbook.status === 'failed') {
-              setGenerating(false);
-            }
+          
+          // Update handbook with streamed data
+          setHandbook((prev) => {
+            if (!prev) return null;
+            return {
+              ...prev,
+              ...(data.status && { status: data.status }),
+              ...(data.content && { content: data.content }),
+              ...(data.currentSection !== undefined && { current_section: data.currentSection }),
+              ...(data.progress !== undefined && { progress_percent: data.progress }),
+            };
+          });
+          
+          // Stop generating when complete or failed
+          if (data.status === 'completed' || data.status === 'failed') {
+            setGenerating(false);
           }
         },
         (error) => {
