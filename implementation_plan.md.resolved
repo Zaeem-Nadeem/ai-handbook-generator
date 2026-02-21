@@ -1,0 +1,261 @@
+# AI-Powered Handbook Generator — Final Implementation Plan (Enterprise Grade)
+
+## Overview
+Full-stack SaaS Handbook Generator. Users upload PDFs, chat via RAG, and generate 20,000+ word structured handbooks with real-time streaming. All responses stream via SSE. Production-grade, enterprise architecture.
+
+**Stack:**
+| Layer | Technology |
+|---|---|
+| Frontend | Next.js 16 (App Router) + React 19 + TypeScript |
+| Styling | TailwindCSS v4 + Framer Motion |
+| State | Zustand |
+| Analytics UI | Recharts (graphical token usage & cost charts) |
+| HTTP | Axios (interceptors) |
+| Backend | Node.js 20+ + Express |
+| Validation | Zod |
+| Logging/Monitoring | Winston + Sentry (real-time error tracking) |
+| AI | Gemini 1.5 Pro + text-embedding-004 |
+| Vector DB | Supabase pgvector (HNSW index) |
+| Auth | Supabase Auth (JWT) |
+| Background Jobs | BullMQ + Redis (Priorities + Cleanup crons) |
+| Caching | node-cache (chunk caching for fast RAG) |
+| PDF/DOCX | pdf-parse, html-docx-js (Bookmark-based navigation) |
+
+---
+
+## Backend Architecture — `handbook-backend/`
+
+### Full Folder Structure
+```
+handbook-backend/
+├── server.js                  
+├── app.js                     
+├── package.json
+├── .env.example
+├── config/
+│   ├── env.js                 
+│   ├── supabase.js            
+│   ├── gemini.js              
+│   ├── redis.js               
+│   ├── cache.js               
+│   └── sentry.js              # ← NEW: Sentry initialization
+├── routes/
+│   ├── upload.js              
+│   ├── chat.js                
+│   ├── handbook.js            
+│   ├── documents.js           
+│   ├── auth.js                
+│   └── admin.js               # ← NEW: Admin dashboard routes for global costs & usage
+├── controllers/               
+│   ├── uploadController.js
+│   ├── chatController.js
+│   ├── handbookController.js
+│   ├── documentController.js
+│   └── adminController.js     # ← NEW
+├── validators/                
+│   ├── uploadValidator.js
+│   ├── chatValidator.js
+│   └── handbookValidator.js
+├── services/
+│   ├── pdfService.js          
+│   ├── embeddingService.js    
+│   ├── ragService.js          
+│   ├── generationService.js   
+│   ├── chatService.js         
+│   ├── jobService.js          
+│   └── analyticsService.js    # Calculates estimated cost per AI call
+├── workers/                   
+│   ├── handbookWorker.js      # BullMQ worker (processes by priority: smaller handbooks first)
+│   └── cleanupWorker.js       # ← NEW: Background cron for deleting old docs & expired cache
+├── prompts/
+│   ├── systemPrompt.js
+│   ├── chatPrompt.js
+│   └── handbookPrompts.js     
+├── middleware/
+│   ├── auth.js                
+│   ├── errorHandler.js        # Integrates Sentry captureException
+│   ├── rateLimiter.js         
+│   ├── requestId.js           
+│   ├── fileValidator.js       
+│   └── logger.js              
+└── utils/
+    ├── textCleaner.js         
+    ├── chunker.js             
+    ├── streamHelper.js        
+    ├── tokenEstimator.js      # Cost estimator logic
+    ├── docxExporter.js        # Generates DOCX with deep-link bookmarks
+    └── retryHelper.js         
+```
+
+### Key Architectural Patterns
+- **Advanced Observability & Error Tracking**: Sentry provides real-time error alerts and stack traces. `analyticsService.js` estimates precise $ cost per AI call and tracks token usage.
+- **Enterprise Background Jobs (BullMQ)**: 
+  - **Priority Queues**: Small handbook jobs bypass massive workloads. 
+  - **Cleanup Crons**: Automatic garbage collection for old unprocessed documents and stale cache entries via `cleanupWorker.js`.
+- **RAG Chunk Caching**: **node-cache** caches identical query contexts to cut down vector DB calls.
+- **AI Safety**: Prompts explicitly instruct to NOT hallucinate if context is missing, and to guarantee continuity between sections.
+- **Stream Disconnect**: SSE handles `req.on('close')`, aborting Gemini calls and pausing the BullMQ job immediately.
+
+---
+
+## Database — Supabase Schema
+
+```sql
+-- Extension
+CREATE EXTENSION IF NOT EXISTS vector;
+
+-- Documents
+CREATE TABLE documents (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE, 
+  name TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  page_count INTEGER,
+  status TEXT DEFAULT 'processing',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX documents_user_idx ON documents(user_id);
+
+-- Chunks with embeddings
+CREATE TABLE chunks (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  document_id UUID REFERENCES documents(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  chunk_index INTEGER NOT NULL,
+  token_count INTEGER,
+  metadata JSONB DEFAULT '{}',
+  embedding vector(768),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX chunks_embedding_hnsw_idx ON chunks USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64);
+CREATE INDEX chunks_document_id_idx ON chunks(document_id);
+
+-- Conversations
+CREATE TABLE conversations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE, 
+  document_ids UUID[] DEFAULT '{}',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX conversations_user_idx ON conversations(user_id);
+
+-- Messages
+CREATE TABLE messages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  conversation_id UUID REFERENCES conversations(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+  content TEXT NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Handbooks
+CREATE TABLE handbooks (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE, 
+  document_ids UUID[] DEFAULT '{}',
+  title TEXT,
+  content TEXT,
+  word_count INTEGER,
+  current_section INTEGER DEFAULT 0,    
+  progress_percent INTEGER DEFAULT 0,   
+  status TEXT DEFAULT 'pending' CHECK (status IN ('pending','generating','completed','failed')),
+  error_message TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  completed_at TIMESTAMPTZ
+);
+CREATE INDEX handbooks_user_idx ON handbooks(user_id);
+
+-- Analytics & Cost Tracking
+CREATE TABLE analytics (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+  operation_type TEXT NOT NULL, -- 'chat' | 'handbook' | 'embedding'
+  input_tokens INTEGER DEFAULT 0,
+  output_tokens INTEGER DEFAULT 0,
+  estimated_cost_usd DECIMAL(10, 6) DEFAULT 0.0, -- ← NEW
+  latency_ms INTEGER,
+  success BOOLEAN DEFAULT true,
+  error_reason TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Match chunks function
+CREATE OR REPLACE FUNCTION match_chunks(
+  query_embedding vector(768),
+  match_count INT,
+  filter_document_ids UUID[]
+)
+RETURNS TABLE(id UUID, content TEXT, document_id UUID, similarity FLOAT)
+LANGUAGE plpgsql AS $$
+BEGIN
+  RETURN QUERY
+  SELECT c.id, c.content, c.document_id,
+         1 - (c.embedding <=> query_embedding) AS similarity
+  FROM chunks c
+  WHERE (
+    filter_document_ids IS NULL 
+    OR c.document_id = ANY(filter_document_ids)
+  )
+  ORDER BY c.embedding <=> query_embedding
+  LIMIT match_count;
+END;
+$$;
+```
+
+---
+
+## Frontend Architecture — `handbook-frontend/`
+
+```
+handbook-frontend/
+├── package.json
+├── next.config.ts
+├── tailwind.config.ts          
+├── .env.local.example
+├── src/
+│   ├── app/
+│   │   ├── layout.tsx          
+│   │   ├── page.tsx            
+│   │   ├── login/page.tsx      
+│   │   ├── profile/page.tsx    
+│   │   ├── admin/page.tsx      # ← NEW: Admin dashboard for global platform view
+│   │   ├── globals.css         
+│   │   └── error.tsx           # Integrates Sentry ErrorBoundary
+│   ├── providers/              
+│   │   ├── AuthProvider.tsx    
+│   │   └── AppProviders.tsx    
+│   ├── components/
+│   │   ├── Auth/LoginForm.tsx   
+│   │   ├── Profile/            
+│   │   │   ├── UsageStats.tsx
+│   │   │   ├── CostEstimator.tsx    # ← NEW: Visualizer for AI $ costs
+│   │   │   ├── TokenCharts.tsx      # ← NEW: Recharts interactive graphs 
+│   │   │   └── HistoryList.tsx
+│   │   ├── Admin/                   # ← NEW: Admin graphical charts
+│   │   │   └── GlobalCharts.tsx
+│   │   ├── UploadPanel/index.tsx
+│   │   ├── DocumentList/index.tsx
+│   │   ├── ChatWindow/index.tsx
+│   │   ├── HandbookGenerator/
+│   │   │   ├── index.tsx
+│   │   │   ├── GenerationStats.tsx 
+│   │   │   └── GenerationProgress.tsx 
+│   │   ├── ProgressBar/index.tsx
+│   │   ├── ExportButton/index.tsx   # multi-format export
+│   │   ├── MarkdownRenderer/index.tsx  
+│   │   ├── skeletons/          
+│   │   └── ui/
+│   ├── lib/
+│   │   ├── axios.ts            
+│   │   ├── supabaseClient.ts   
+│   │   └── streamReader.ts     
+│   ├── store/
+│   ├── hooks/
+│   └── types/index.ts
+```
+
+### Key Frontend Patterns
+- **Graphical Analytics**: Recharts library creates interactive line & bar charts displaying tokens/cost per week for both individual users and the admin dashboard.
+- **Enterprise DOCX/PDF Exports**: DOCX and PDF documents are rendered with auto-generated bookmarks (Table of Contents deep links) for easy navigation of 20,000+ words.
+- **Estimated Time Remaining (ETA)**: Calculates real-time time-to-completion based on section latency.
+- **Sentry Integration**: Global frontend error boundary piped to Sentry.
