@@ -1,12 +1,13 @@
 # AI-Powered Handbook Generator
 
-Full-stack SaaS application for generating comprehensive handbooks from PDF documents using AI (Gemini 1.5 Pro) with RAG (Retrieval-Augmented Generation).
+Full-stack SaaS application for generating comprehensive handbooks from PDF documents using AI (Cohere Command + embeddings) with RAG (Retrieval-Augmented Generation).
 
 ## Features
 
 - 📄 **PDF Upload & Processing**: Upload PDFs, extract text, and generate embeddings
 - 💬 **RAG-Powered Chat**: Ask questions about your documents with context-aware responses
 - 📚 **Handbook Generation**: Generate 20,000+ word structured handbooks with real-time streaming
+- 📥 **Export**: Download completed handbooks as DOCX (Table of Contents, bookmarks)
 - 📊 **Analytics & Cost Tracking**: Monitor token usage and AI costs with interactive charts
 - 🔐 **Authentication**: Secure user authentication with Supabase Auth
 - ⚡ **Real-time Updates**: Server-Sent Events (SSE) for streaming responses
@@ -16,7 +17,7 @@ Full-stack SaaS application for generating comprehensive handbooks from PDF docu
 
 ### Backend
 - Node.js 20+ with Express
-- Gemini 1.5 Pro + text-embedding-004
+- Cohere (Command model + embed-multilingual-v2.0 for RAG)
 - Supabase (PostgreSQL + pgvector)
 - BullMQ + Redis for background jobs
 - Winston for logging
@@ -36,7 +37,7 @@ Full-stack SaaS application for generating comprehensive handbooks from PDF docu
 - Node.js 20+
 - Redis (for BullMQ)
 - Supabase account
-- Gemini API key
+- Cohere API key
 
 ### Backend Setup
 
@@ -163,7 +164,7 @@ NODE_ENV=development
 SUPABASE_URL=your_supabase_url
 SUPABASE_SERVICE_KEY=your_supabase_service_key
 SUPABASE_ANON_KEY=your_supabase_anon_key
-GEMINI_API_KEY=your_gemini_api_key
+COHERE_API_KEY=your_cohere_api_key
 REDIS_HOST=localhost
 REDIS_PORT=6379
 SENTRY_DSN=your_sentry_dsn (optional)

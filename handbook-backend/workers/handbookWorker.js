@@ -1,21 +1,31 @@
 import { Worker } from 'bullmq';
 import { redis } from '../config/redis.js';
 import { supabase } from '../config/supabase.js';
-import { generateSection } from '../services/generationService.js';
+import { generateOutline, generateSection, generateChapterSummary, getDefaultSections } from '../services/generationService.js';
 import { recordAnalytics } from '../services/analyticsService.js';
 import { logger } from '../middleware/logger.js';
 
 const worker = new Worker(
   'handbook-generation',
   async (job) => {
-    const { handbookId, documentIds, sections, userId } = job.data;
-    
+    let { handbookId, documentIds, sections, userId } = job.data;
+
+    // Dynamic outline: if no sections provided, generate from document content
+    if (!sections || sections.length === 0) {
+      logger.info('No sections provided, generating outline from documents', { handbookId });
+      sections = await generateOutline(documentIds);
+    }
+    if (!sections || sections.length === 0) {
+      logger.warn('Outline returned no sections, using default outline');
+      sections = getDefaultSections();
+    }
+
     logger.info('Processing handbook job', {
       jobId: job.id,
       handbookId,
       sectionsCount: sections.length,
     });
-    
+
     // Update status to generating
     await supabase
       .from('handbooks')
@@ -24,42 +34,49 @@ const worker = new Worker(
         progress_percent: 0,
       })
       .eq('id', handbookId);
-    
+
     let fullContent = '';
-    const previousSections = [];
+    const previousChapterSummaries = [];
     let totalCost = 0;
     let totalInputTokens = 0;
     let totalOutputTokens = 0;
-    
-    // Generate each section
+
+    // Generate each section (pass summaries only for continuity; generate summary after each chapter)
     for (let i = 0; i < sections.length; i++) {
       const sectionTitle = sections[i];
       const sectionNumber = i + 1;
       const totalSections = sections.length;
-      
+
       // Check if job was cancelled
       const jobState = await job.getState();
       if (jobState === 'failed' || jobState === 'removed') {
         logger.info('Job cancelled or failed', { jobId: job.id, state: jobState });
         throw new Error('Job cancelled');
       }
-      
+
       // Renew lock before long operation (section generation can take 20-30s)
       await job.updateProgress({ section: sectionNumber, total: totalSections });
-      
-      // Generate section
+
+      // Generate section (continuity via summaries only, not full previous content)
       const result = await generateSection(
         sectionTitle,
         sectionNumber,
         totalSections,
-        previousSections,
+        previousChapterSummaries,
         documentIds
       );
-      
+
       // Append to content
       fullContent += `\n\n${result.content}\n\n`;
-      previousSections.push(result.content);
-      
+
+      // Generate chapter summary for continuity (keeps context window bounded)
+      try {
+        const summary = await generateChapterSummary(result.content);
+        if (summary) previousChapterSummaries.push(summary);
+      } catch (err) {
+        logger.warn('Chapter summary failed, continuing without it', { sectionNumber, error: err.message });
+      }
+
       // Update progress
       const progress = Math.round(((i + 1) / totalSections) * 100);
       await supabase
@@ -70,23 +87,23 @@ const worker = new Worker(
           content: fullContent,
         })
         .eq('id', handbookId);
-      
+
       // Update job progress
       await job.updateProgress({
         section: sectionNumber,
         total: totalSections,
         progress,
       });
-      
+
       // Accumulate costs
       totalCost += result.cost;
       totalInputTokens += result.inputTokens;
       totalOutputTokens += result.outputTokens;
     }
-    
+
     // Calculate word count
     const wordCount = fullContent.split(/\s+/).filter(w => w.length > 0).length;
-    
+
     // Update handbook as completed
     await supabase
       .from('handbooks')
@@ -98,7 +115,7 @@ const worker = new Worker(
         completed_at: new Date().toISOString(),
       })
       .eq('id', handbookId);
-    
+
     // Record analytics
     await recordAnalytics({
       userId,
@@ -109,13 +126,13 @@ const worker = new Worker(
       latencyMs: Date.now() - job.timestamp,
       success: true,
     });
-    
+
     logger.info('Handbook generation completed', {
       handbookId,
       wordCount,
       totalCost,
     });
-    
+
     return {
       handbookId,
       wordCount,
@@ -140,7 +157,7 @@ worker.on('failed', (job, err) => {
     jobId: job?.id,
     error: err.message,
   });
-  
+
   // Update handbook status to failed
   if (job?.data?.handbookId) {
     supabase

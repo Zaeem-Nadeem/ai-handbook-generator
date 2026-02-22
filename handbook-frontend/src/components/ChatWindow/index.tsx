@@ -1,11 +1,8 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import apiClient from '@/lib/axios';
 import { readSSEStream } from '@/lib/streamReader';
 import { supabase } from '@/lib/supabaseClient';
-import { Card } from '@/components/ui/Card';
-import { Button } from '@/components/ui/Button';
 import { Message } from '@/types';
 
 interface ChatWindowProps {
@@ -49,7 +46,7 @@ export function ChatWindow({ documentIds = [] }: ChatWindowProps) {
     try {
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3002';
       const { data: { session } } = await supabase.auth.getSession();
-      
+
       await readSSEStream(
         `${apiUrl}/api/chat/stream`,
         {
@@ -70,19 +67,16 @@ export function ChatWindow({ documentIds = [] }: ChatWindowProps) {
         (data) => {
           if (data.content) {
             assistantContent += data.content;
-            
+
             // Update or create assistant message
             setMessages((prev) => {
               const lastMessage = prev[prev.length - 1];
-              // Check if last message is a temporary assistant message (streaming)
               if (lastMessage?.role === 'assistant' && lastMessage.id.startsWith('temp-')) {
-                // Update existing streaming message
                 return [
                   ...prev.slice(0, -1),
                   { ...lastMessage, content: assistantContent },
                 ];
               }
-              // Create new assistant message if it doesn't exist
               return [
                 ...prev,
                 {
@@ -95,7 +89,7 @@ export function ChatWindow({ documentIds = [] }: ChatWindowProps) {
               ];
             });
           }
-          
+
           if (data.conversationId) {
             setConversationId(data.conversationId);
           }
@@ -125,49 +119,67 @@ export function ChatWindow({ documentIds = [] }: ChatWindowProps) {
   };
 
   return (
-    <Card className="h-[600px] flex flex-col">
-      <h3 className="text-xl font-semibold mb-4">Chat with Documents</h3>
-      
-      <div className="flex-1 overflow-y-auto space-y-4 mb-4">
+    <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col h-full">
+      <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
+        <h3 className="text-sm font-semibold text-slate-700">Chat with Documents</h3>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-6 space-y-6">
         {messages.length === 0 && (
-          <div className="text-center text-gray-500 py-8">
-            Start a conversation by asking a question about your documents.
+          <div className="h-full flex flex-col items-center justify-center text-slate-500 space-y-4">
+            <div className="w-12 h-12 rounded-full bg-[#137fec]/10 flex items-center justify-center text-[#137fec]">
+              <span className="material-symbols-outlined text-2xl">chat</span>
+            </div>
+            <p className="text-sm">Start a conversation by asking a question about your documents.</p>
           </div>
         )}
-        
+
         {messages.map((message) => (
           <div
             key={message.id}
             className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
           >
             <div
-              className={`max-w-[80%] rounded-lg p-3 ${
-                message.role === 'user'
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-gray-100 text-gray-800'
-              }`}
+              className={`max-w-[80%] rounded-2xl px-5 py-3 text-sm leading-relaxed ${message.role === 'user'
+                  ? 'bg-[#137fec] text-white rounded-tr-sm'
+                  : 'bg-slate-100 text-slate-700 rounded-tl-sm border border-slate-200'
+                }`}
             >
               {message.content}
             </div>
           </div>
         ))}
+        {loading && (
+          <div className="flex justify-start">
+            <div className="bg-slate-100 text-slate-700 rounded-2xl rounded-tl-sm px-5 py-3 text-sm flex items-center gap-2 border border-slate-200">
+              <span className="material-symbols-outlined animate-spin text-slate-400">sync</span>
+              <span className="text-slate-500">Thinking...</span>
+            </div>
+          </div>
+        )}
         <div ref={messagesEndRef} />
       </div>
 
-      <div className="flex gap-2">
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyPress={(e) => e.key === 'Enter' && handleSend()}
-          placeholder="Ask a question..."
-          className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-          disabled={loading}
-        />
-        <Button onClick={handleSend} disabled={loading || !input.trim()}>
-          Send
-        </Button>
+      <div className="p-4 border-t border-slate-100 bg-white">
+        <div className="relative flex items-center">
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyPress={(e) => e.key === 'Enter' && handleSend()}
+            placeholder="Ask a question..."
+            className="w-full pl-5 pr-14 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#137fec]/50 focus:border-[#137fec] placeholder:text-slate-400 transition-all outline-none text-sm"
+            disabled={loading}
+          />
+          <button
+            onClick={handleSend}
+            disabled={loading || !input.trim()}
+            className="absolute right-2 p-2 bg-[#137fec] text-white rounded-lg hover:bg-[#137fec]/90 disabled:opacity-50 disabled:hover:bg-[#137fec] transition-colors shadow-sm flex items-center justify-center"
+          >
+            <span className="material-symbols-outlined text-lg">send</span>
+          </button>
+        </div>
       </div>
-    </Card>
+    </div>
   );
 }

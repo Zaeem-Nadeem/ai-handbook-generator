@@ -2,14 +2,22 @@
  * Token estimation and cost calculation utilities
  */
 
-// Gemini 1.5 Pro pricing (as of 2024)
+// Cohere pricing (approximate; free tier: 50k–100k tokens/month)
 const PRICING = {
-  'gemini-1.5-pro': {
-    input: 1.25 / 1_000_000, // $1.25 per 1M input tokens
-    output: 5.00 / 1_000_000, // $5.00 per 1M output tokens
+  'command-a-03-2025': {
+    input: 1.50 / 1_000_000,
+    output: 2.00 / 1_000_000,
   },
-  'text-embedding-004': {
-    input: 0.10 / 1_000_000, // $0.10 per 1M tokens
+  'command-r-plus-08-2024': {
+    input: 1.50 / 1_000_000,
+    output: 2.00 / 1_000_000,
+  },
+  'command-r-08-2024': {
+    input: 0.50 / 1_000_000,
+    output: 1.00 / 1_000_000,
+  },
+  'embed-multilingual-v2.0': {
+    input: 0.10 / 1_000_000,
     output: 0,
   },
 };
@@ -26,11 +34,11 @@ export const estimateTokens = (text) => {
  * Calculate estimated cost for an AI operation
  */
 export const calculateCost = (model, inputTokens, outputTokens = 0) => {
-  const modelPricing = PRICING[model] || PRICING['gemini-1.5-pro'];
-  
+  const modelPricing = PRICING[model] || PRICING['command-a-03-2025'];
+
   const inputCost = inputTokens * modelPricing.input;
   const outputCost = outputTokens * modelPricing.output;
-  
+
   return inputCost + outputCost;
 };
 
@@ -38,5 +46,5 @@ export const calculateCost = (model, inputTokens, outputTokens = 0) => {
  * Get pricing info for a model
  */
 export const getPricing = (model) => {
-  return PRICING[model] || PRICING['gemini-1.5-pro'];
+  return PRICING[model] || PRICING['command-a-03-2025'];
 };

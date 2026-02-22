@@ -70,38 +70,39 @@ export const generateDOCX = async (content, title = 'Handbook') => {
 };
 
 /**
- * Parse markdown into sections
+ * Parse markdown into sections by ## (chapter) headings. Handles ## and # as top-level.
  */
 const parseMarkdownSections = (markdown) => {
   const sections = [];
   const lines = markdown.split('\n');
-  
   let currentSection = { heading: null, content: [] };
-  
+
   for (const line of lines) {
-    if (line.startsWith('# ')) {
-      if (currentSection.heading || currentSection.content.length > 0) {
+    const h1 = line.match(/^#\s+(.+)$/);   // # Title
+    const h2 = line.match(/^##\s+(.+)$/); // ## Chapter
+    const headingMatch = h2 || h1;
+    if (headingMatch) {
+      if (currentSection.heading || currentSection.content.some((l) => l.trim())) {
         sections.push({
           heading: currentSection.heading,
           content: currentSection.content.join('\n'),
         });
       }
       currentSection = {
-        heading: line.substring(2).trim(),
+        heading: headingMatch[1].trim(),
         content: [],
       };
     } else {
       currentSection.content.push(line);
     }
   }
-  
-  // Add last section
-  if (currentSection.heading || currentSection.content.length > 0) {
+
+  if (currentSection.heading || currentSection.content.some((l) => l.trim())) {
     sections.push({
       heading: currentSection.heading,
       content: currentSection.content.join('\n'),
     });
   }
-  
+
   return sections;
 };

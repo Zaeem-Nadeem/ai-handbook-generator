@@ -1,18 +1,18 @@
 import type { Metadata } from 'next';
-import { Roboto_Slab } from 'next/font/google';
+import { Inter } from 'next/font/google';
 import { AppProviders } from '@/providers/AppProviders';
 import './globals.css';
 
-const robotoSlab = Roboto_Slab({
+const inter = Inter({
   weight: ['300', '400', '500', '600', '700'],
   subsets: ['latin'],
   display: 'swap',
-  variable: '--font-roboto-slab',
+  variable: '--font-inter',
 });
 
 export const metadata: Metadata = {
-  title: 'AI-Powered Handbook Generator',
-  description: 'Generate comprehensive handbooks from your documents using AI',
+  title: 'Documents Management - Enterprise AI',
+  description: 'Manage your documents for AI processing',
 };
 
 export default function RootLayout({
@@ -21,8 +21,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={robotoSlab.variable}>
-      <body className={robotoSlab.className}>
+    <html lang="en" className={`${inter.variable} light`}>
+      <head>
+        <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
+      </head>
+      <body className={`${inter.className} min-h-screen bg-slate-50 text-slate-900 antialiased`}>
         <AppProviders>{children}</AppProviders>
       </body>
     </html>

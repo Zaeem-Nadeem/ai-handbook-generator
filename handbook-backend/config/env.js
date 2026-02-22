@@ -13,12 +13,12 @@ export const config = {
     anonKey: process.env.SUPABASE_ANON_KEY,
   },
 
-  gemini: {
-    apiKey: process.env.GEMINI_API_KEY,
-    // Valid models: gemini-pro (most stable), gemini-1.5-pro, gemini-1.5-flash
-    // Note: If gemini-1.5-flash/pro don't work, try gemini-pro
-    generationModel: process.env.GENERATION_MODEL || 'gemini-pro',
-    embeddingModel: process.env.EMBEDDING_MODEL || 'gemini-embedding-001',
+  cohere: {
+    apiKey: process.env.COHERE_API_KEY,
+    // Current models (command/command-light removed Sep 2025): command-a-03-2025, command-r-plus-08-2024, command-r-08-2024
+    generationModel: process.env.COHERE_GENERATION_MODEL || 'command-r-08-2024',
+    // embed-multilingual-v2.0: 768 dims (matches pgvector schema)
+    embeddingModel: process.env.COHERE_EMBEDDING_MODEL || 'embed-multilingual-v2.0',
     timeoutMs: parseInt(process.env.AI_TIMEOUT_MS || '30000', 10),
     maxRetries: parseInt(process.env.AI_MAX_RETRIES || '3', 10),
   },
@@ -54,7 +54,7 @@ export const config = {
 };
 
 // Hard-fail on missing critical vars in production
-const requiredVars = ['SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'SUPABASE_ANON_KEY', 'GEMINI_API_KEY'];
+const requiredVars = ['SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'SUPABASE_ANON_KEY', 'COHERE_API_KEY'];
 const missing = requiredVars.filter((v) => !process.env[v]);
 if (missing.length > 0) {
   const msg = `[config] Missing required environment variables: ${missing.join(', ')}`;

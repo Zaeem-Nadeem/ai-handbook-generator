@@ -1,35 +1,35 @@
 import pLimit from 'p-limit';
-import { embeddingModel } from '../config/gemini.js';
+import { cohere, embeddingModel } from '../config/cohere.js';
 import { config } from '../config/env.js';
 import { estimateTokens, calculateCost } from '../utils/tokenEstimator.js';
 import { retryWithBackoff } from '../utils/retryHelper.js';
 import { logger } from '../middleware/logger.js';
 
 /**
- * Generate embedding for a single text using Gemini text-embedding-004.
- * Uses retryWithBackoff for resilience and extracts embedding.values correctly.
+ * Generate embedding for a single text using Cohere embed-multilingual-v2.0 (768 dims).
+ * Uses retryWithBackoff for resilience.
+ * For RAG: use inputType 'search_query' when embedding the user query, 'search_document' when indexing chunks.
  */
-export const generateEmbedding = async (text) => {
+export const generateEmbedding = async (text, inputType = 'search_document') => {
   const startTime = Date.now();
   try {
     const result = await retryWithBackoff(
       () =>
-        embeddingModel.embedContent({
-          content: { parts: [{ text }] },
-          taskType: 'RETRIEVAL_DOCUMENT',
-          outputDimensionality: 768, // Reduce to 768 to fit within HNSW index limit (2000 max)
+        cohere.embed({
+          model: embeddingModel,
+          inputType,
+          texts: [text],
         }),
-      config.gemini.maxRetries
+      config.cohere.maxRetries
     );
 
-    // text-embedding-004 returns { embedding: { values: Float32Array } }
-    const embedding = result?.embedding?.values ?? [];
+    const embedding = result?.embeddings?.[0] ?? [];
     if (embedding.length === 0) {
-      throw new Error('Gemini returned an empty embedding vector');
+      throw new Error('Cohere returned an empty embedding vector');
     }
 
     const inputTokens = estimateTokens(text);
-    const cost = calculateCost(config.gemini.embeddingModel, inputTokens);
+    const cost = calculateCost(embeddingModel, inputTokens);
 
     if (config.logging.logAiLatency) {
       logger.info('Embedding generated', {
@@ -50,8 +50,8 @@ export const generateEmbedding = async (text) => {
 
 /**
  * Generate embeddings for multiple texts using p-limit for controlled parallelism.
- * Concurrency is capped at config.rag.embeddingConcurrency (default 5) to avoid
- * rate limit errors on the Gemini Embedding API.
+ * Concurrency is capped at config.rag.embeddingConcurrency to avoid rate limits.
+ * Uses inputType 'search_document' for indexing chunks.
  */
 export const generateEmbeddingsBatch = async (texts) => {
   const limit = pLimit(config.rag.embeddingConcurrency);
@@ -59,7 +59,7 @@ export const generateEmbeddingsBatch = async (texts) => {
     texts.map((text) =>
       limit(async () => {
         try {
-          return await generateEmbedding(text);
+          return await generateEmbedding(text, 'search_document');
         } catch (error) {
           logger.error('Batch item embedding failed — skipping', { error: error.message });
           return null;

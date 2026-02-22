@@ -82,8 +82,7 @@ export const sendMessage = async (req, res, next) => {
 
 /**
  * POST /api/chat/stream — SSE streaming chat response.
- * Wires req.on('close') → AbortController so Gemini stops generating
- * when the client disconnects.
+ * Wires req.on('close') → AbortController so generation stops when the client disconnects.
  */
 export const streamMessage = async (req, res, next) => {
   const controller = new AbortController();
@@ -97,7 +96,7 @@ export const streamMessage = async (req, res, next) => {
 
     setupSSE(res);
 
-    // Abort Gemini stream when client disconnects
+    // Abort stream when client disconnects
     req.on('close', () => {
       controller.abort();
       res.end();
