@@ -15,6 +15,7 @@ import documentRoutes from './routes/documents.js';
 import chatRoutes from './routes/chat.js';
 import handbookRoutes from './routes/handbook.js';
 import authRoutes from './routes/auth.js';
+import analyticsRoutes from './routes/analytics.js';
 import adminRoutes from './routes/admin.js';
 
 const app = express();
@@ -64,6 +65,7 @@ app.use('/api/documents', documentRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/handbooks', handbookRoutes);
 app.use('/api/auth', authRoutes);
+app.use('/api/analytics', analyticsRoutes);
 app.use('/api/admin', adminRoutes);
 
 // ─── 404 ─────────────────────────────────────────────────────────────────

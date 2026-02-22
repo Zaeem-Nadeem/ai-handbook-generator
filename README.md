@@ -151,6 +151,10 @@ npm run dev
 - `GET /api/handbooks` - Get user's handbooks
 - `GET /api/handbooks/:id` - Get single handbook
 - `GET /api/handbooks/:id/stream` - Stream generation progress (SSE)
+- `GET /api/handbooks/:id/export` - Export as DOCX
+
+### Analytics
+- `GET /api/analytics/me` - Get current user usage stats
 
 ### Admin
 - `GET /api/admin/stats` - Get global analytics (admin only)

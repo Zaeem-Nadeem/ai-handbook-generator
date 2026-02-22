@@ -131,6 +131,14 @@ export default function Home() {
             <span className="material-symbols-outlined">menu_book</span>
             <span className="text-sm font-medium">Handbooks</span>
           </button>
+
+          <button
+            onClick={() => window.location.href = '/profile'}
+            className="w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-colors text-slate-600 hover:bg-slate-50"
+          >
+            <span className="material-symbols-outlined">analytics</span>
+            <span className="text-sm font-medium">Analytics</span>
+          </button>
         </nav>
 
         <div className="p-4 border-t border-slate-100">

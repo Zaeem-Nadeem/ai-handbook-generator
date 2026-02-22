@@ -30,8 +30,8 @@ export default function ProfilePage() {
 
   const fetchAnalytics = async () => {
     try {
-      // Note: You'll need to add an endpoint to fetch user analytics
-      // For now, this is a placeholder
+      const response = await apiClient.get('/analytics/me');
+      setAnalytics(response.data.analytics || []);
       setLoadingAnalytics(false);
     } catch (error) {
       console.error('Failed to fetch analytics:', error);
