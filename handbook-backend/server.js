@@ -16,7 +16,7 @@ const server = app.listen(PORT, () => {
 process.on('SIGTERM', () => {
   logger.info('SIGTERM received, shutting down gracefully');
   server.close(() => {
-    logger.info('Process terminate  d');
+    logger.info('Process terminated');
     process.exit(0);
   });
 });
